@@ -19,7 +19,7 @@ jobs:
             python-version: ["3.9", "3.10", "3.11", "3.12"]
 
       steps:
-          - uses: actions/checkout@v5.0.0
+          - uses: actions/checkout@v5.0.1
 
           - name: Set up Python ${{ matrix.python-version }}
             uses: actions/setup-python@v6
@@ -37,9 +37,4 @@ jobs:
             run: pip install -r requirements/requirements.dev.txt
 
           - name: Run unit tests
-            run: pytest tests/rucio --cov=lib/rucio
-
-          - name: Upload coverage reports to Codecov
-            uses: codecov/codecov-action@v5.5.1
-            with:
-              token: ${{ secrets.CODECOV_TOKEN }}
+            run: pytest tests/rucio

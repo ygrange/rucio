@@ -824,8 +824,12 @@ def list_rses(filters: Optional[dict[str, Any]] = None, *, session: "Session") -
 
         for (k, v) in filters.items():
             if hasattr(models.RSE, k):
-                if k == 'rse_type':
-                    stmt = stmt.where(getattr(models.RSE, k) == RSEType[v])
+                # API calls always provide str, but some core calls use the right type
+                if isinstance(v, str):
+                    try:
+                        stmt = stmt.where(getattr(models.RSE, k) == models.RSE.from_str(k, v))
+                    except ValueError as e:
+                        raise exception.InvalidObject(*e.args)
                 else:
                     stmt = stmt.where(getattr(models.RSE, k) == v)
             else:
@@ -1445,7 +1449,7 @@ def add_protocol(
     :raises RSENotFound: If RSE is not found.
     :raises RSEOperationNotSupported: If no scheme supported the requested operation for the given RSE.
     :raises RSEProtocolDomainNotSupported: If an undefined domain was provided.
-    :raises RSEProtocolPriorityError: If the provided priority for the scheme is to big or below zero.
+    :raises RSEProtocolPriorityError: If the provided priority for the protocol is below zero.
     :raises Duplicate: If scheme with identifier, hostname and port already exists
                        for the given RSE.
     """
@@ -1597,9 +1601,6 @@ def _format_get_rse_protocols(
             'verify_checksum': verify_checksum if verify_checksum is not None else True,
             'volatile': _rse['volatile']}
 
-    for op in RSE_ALL_SUPPORTED_PROTOCOL_OPERATIONS:
-        info['%s_protocol' % op] = 1  # 1 indicates the default protocol
-
     for row in db_protocols:
         p = {'hostname': row.hostname,
              'scheme': row.scheme,
@@ -1672,7 +1673,7 @@ def update_protocols(
     :raises RSEProtocolNotSupported: If no matching protocol was found for the given RSE.
     :raises RSEOperationNotSupported: If no protocol supported the requested operation for the given RSE.
     :raises RSEProtocolDomainNotSupported: If an undefined domain was provided.
-    :raises RSEProtocolPriorityError: If the provided priority for the protocol is too big or below zero.
+    :raises RSEProtocolPriorityError: If the provided priority for the protocol is below zero.
     :raises KeyNotFound: Invalid data for update provided.
     :raises Duplicate: If protocol with identifier, hostname and port already exists
                        for the given RSE.

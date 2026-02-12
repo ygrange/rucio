@@ -518,6 +518,27 @@ class OpenDataDOI(BASE, ModelBase):
     )
 
 
+class OpenDataRecord(BASE, ModelBase):
+    """Mapping between OpenData DIDs and Open Data Portal Record IDs"""
+    __tablename__ = 'dids_opendata_record'
+
+    scope: Mapped[InternalScope] = mapped_column(InternalScopeString(common_schema.get_schema_value('SCOPE_LENGTH')))
+    name: Mapped[str] = mapped_column(String(common_schema.get_schema_value('NAME_LENGTH')))
+    record_id: Mapped[int] = mapped_column(Integer(), unique=True)
+
+    __table_args__ = (
+        PrimaryKeyConstraint('scope', 'name', name='OPENDATA_RECORD_PK'),
+        ForeignKeyConstraint(
+            ['scope', 'name'],
+            ['dids_opendata.scope', 'dids_opendata.name'],
+            name='OPENDATA_RECORD_FK',
+            ondelete='CASCADE',
+        ),
+        Index('OPENDATA_RECORD_UPDATED_AT_IDX', 'updated_at'),
+        Index('OPENDATA_RECORD_CREATED_AT_IDX', 'created_at'),
+    )
+
+
 class OpenDataMeta(BASE, ModelBase):
     """Mapping between OpenData DIDs and DOIs"""
     __tablename__ = 'dids_opendata_meta'
@@ -877,6 +898,28 @@ class RSE(BASE, SoftModelBase):
                    CheckConstraint('RSE_TYPE IS NOT NULL', name='RSES_TYPE_NN'),
                    ForeignKeyConstraint(['vo'], ['vos.vo'], name='RSES_VOS_FK'), )
 
+    @staticmethod
+    def from_str(key: str, value: str) -> Any:
+        """Parses str value to key-specific database type."""
+
+        if key in ['deterministic', 'volatile', 'staging_area', 'availability_read', 'availability_write', 'availability_delete']:
+            # boolean types
+            if value == '1' or value.casefold() == 'true'.casefold():
+                return True
+            elif value == '0' or value.casefold() == 'false'.casefold():
+                return False
+            else:
+                raise ValueError(f'Invalid boolean value: {value}')
+
+        elif key == 'rse_type':
+            try:
+                return RSEType[value]
+            except KeyError:
+                raise ValueError(f'Invalid rse_type: {value}')
+
+        else:
+            return value
+
 
 class RSELimit(BASE, ModelBase):
     """Represents RSE limits"""
@@ -975,14 +1018,14 @@ class RSEProtocol(BASE, ModelBase):
     port: Mapped[int] = mapped_column(Integer, server_default='0')  # like host, for local protocol the port 0 is assumed to be default
     prefix: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     impl: Mapped[str] = mapped_column(String(255), nullable=False)
-    read_lan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    write_lan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    delete_lan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    read_wan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    write_wan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    delete_wan: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    third_party_copy_read: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
-    third_party_copy_write: Mapped[int] = mapped_column(Integer, server_default='0')  # if no value is provided, 0 i.e. not supported is assumed as default value
+    read_lan: Mapped[Optional[int]] = mapped_column(Integer)
+    write_lan: Mapped[Optional[int]] = mapped_column(Integer)
+    delete_lan: Mapped[Optional[int]] = mapped_column(Integer)
+    read_wan: Mapped[Optional[int]] = mapped_column(Integer)
+    write_wan: Mapped[Optional[int]] = mapped_column(Integer)
+    delete_wan: Mapped[Optional[int]] = mapped_column(Integer)
+    third_party_copy_read: Mapped[Optional[int]] = mapped_column(Integer)
+    third_party_copy_write: Mapped[Optional[int]] = mapped_column(Integer)
     extended_attributes: Mapped[Optional[str]] = mapped_column(String(4000), nullable=True)
     _table_args = (PrimaryKeyConstraint('rse_id', 'scheme', 'hostname', 'port', name='RSE_PROTOCOL_PK'),
                    ForeignKeyConstraint(['rse_id'], ['rses.id'], name='RSE_PROTOCOL_RSE_ID_FK'),
@@ -1172,6 +1215,7 @@ class ReplicationRule(BASE, ModelBase):
     split_container: Mapped[bool] = mapped_column(Boolean(name='RULES_SPLIT_CONTAINER_CHK', create_constraint=True),
                                                   default=False)
     meta: Mapped[Optional[str]] = mapped_column(String(4000))
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     _table_args = (PrimaryKeyConstraint('id', name='RULES_PK'),
                    ForeignKeyConstraint(['scope', 'name'], ['dids.scope', 'dids.name'], name='RULES_SCOPE_NAME_FK'),
                    ForeignKeyConstraint(['account'], ['accounts.account'], name='RULES_ACCOUNT_FK'),
@@ -1237,6 +1281,7 @@ class ReplicationRuleHistoryRecent(BASE, ModelBase):
     eol_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     split_container: Mapped[bool] = mapped_column(Boolean())
     meta: Mapped[Optional[str]] = mapped_column(String(4000))
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     __mapper_args__ = {
         'primary_key': [id, locks_replicating_cnt]  # Fake primary key for SQLA
     }
@@ -1285,6 +1330,7 @@ class ReplicationRuleHistory(BASE, ModelBase):
     eol_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     split_container: Mapped[bool] = mapped_column(Boolean())
     meta: Mapped[Optional[str]] = mapped_column(String(4000))
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     __mapper_args__ = {
         'primary_key': [id, locks_replicating_cnt]  # Fake primary key for SQLA
     }

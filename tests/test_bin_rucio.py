@@ -12,9 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import logging
 import os
 import random
 import re
+import shlex
 import tempfile
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +24,8 @@ import pytest
 
 from rucio.common.checksum import md5
 from rucio.common.utils import generate_uuid, render_json
+from rucio.db.sqla.constants import DatabaseOperationType
+from rucio.db.sqla.session import db_session
 from rucio.rse import rsemanager as rsemgr
 from rucio.tests.common import account_name_generator, execute, rse_name_generator, scope_name_generator
 
@@ -36,7 +40,7 @@ def test_rucio_version():
 
 def test_rucio_ping(rucio_client):
     """CLIENT(USER): Rucio ping"""
-    cmd = f'rucio --host {rucio_client.host} ping'
+    cmd = f'rucio --hostname {rucio_client.host} ping'
     exitcode, _, err = execute(cmd)
     assert exitcode == 0
     assert 'ERROR' not in err
@@ -425,7 +429,7 @@ def test_list_blocklisted_replicas(rucio_client, rse_factory, did_factory):
             "prefix": "/rucio",
             "port": 0,
             "impl": "rucio.rse.protocols.posix.Default",
-            "domain_json": '{"wan": {"read": 1, "write": 1, "delete": 1, "third_party_copy_read": 1, "third_party_copy_write": 1}'
+            "domain_json": '{"wan": {"read": 0, "write": 0, "delete": 0, "third_party_copy_read": 0, "third_party_copy_write": 0}'
         })
 
     # Add a dataset with a file to the rse
@@ -856,7 +860,8 @@ def test_list_account_usage(rse_factory, rucio_client, random_account):
 
     rucio_client.set_local_account_limit(random_account.external, rse, local_limit)
     rucio_client.set_global_account_limit(random_account.external, rse_expression, global_limit)
-    increase(rse_id, random_account, 1, usage)
+    with db_session(DatabaseOperationType.WRITE) as session:
+        increase(rse_id, random_account, 1, usage, session=session)
     abacus_account.run(once=True)
     cmd = f'rucio list-account-usage {random_account}'
     exitcode, out, err = execute(cmd)
@@ -1015,7 +1020,7 @@ def test_upload_with_guid(rse_factory, mock_scope):
         assert f"Successfully uploaded file {tmp_file.name.split('/')[-1]}" in err
 
 
-def test_upload_with_pfn(rse_factory, mock_scope, file_factory,  vo):
+def test_upload_with_pfn(rse_factory, mock_scope, file_factory, vo):
     rse, _ = rse_factory.make_posix_rse()
     scope = mock_scope.external
     # Upload with PFN
@@ -1292,3 +1297,80 @@ def test_download_file_check_by_size(rse_factory, mock_scope, did_factory):
         exitcode, out, err = execute(cmd)
         assert exitcode == 0
         assert "File with same name exists locally, but filesize mismatches" in err
+
+
+@pytest.mark.parametrize(
+    ("cli", "lfn"),
+    [
+        ("new", True),
+        ("old", True),
+        ("new", False),
+        ("old", False),
+    ]
+)
+def test_cli_declare_bad_replicas(cli, lfn, rse_factory, mock_scope, did_factory, tmp_path, rucio_client):
+    """CLIENT(USER): Rucio declare bad replica"""
+    log = logging.getLogger("bad-replicas")
+
+    rse, _ = rse_factory.make_posix_rse()
+    scope = mock_scope.external
+
+    did = did_factory.upload_test_file(rse_name=rse, scope=scope)
+    # replace scope object with scope name str
+    did["scope"] = did["scope"].external
+
+    cmd = []
+    if cli == "new":
+        cmd = ["rucio", "replica", "state", "update", "bad"]
+    else:
+        cmd = ["rucio-admin", "replicas", "declare-bad"]
+
+    cmd.extend(["--reason", "test"])
+
+    bad_replicas = []
+
+    if lfn:
+        lfn_path = tmp_path / "lfns.txt"
+        lfn_path.write_text(did["name"] + "\n")
+
+        if cli == "new":
+            cmd.append("--lfn")
+            bad_replicas.append(str(lfn_path))
+        else:
+            cmd.extend(["--lfns", str(lfn_path)])
+
+        cmd.extend(["--rse", rse, "--scope", scope])
+    else:
+        bad_replicas.append(f"{did['scope']}:{did['name']}")
+
+    cmd.extend(bad_replicas)
+    cmd = shlex.join(cmd)
+
+    code, stdout, stderr = execute(cmd)
+    log.info("Command stdout:\n%s", stdout)
+    log.warning("Command stderr:\n%s", stderr)
+    assert code == 0, f"Running {cmd} failed. out:\n{stdout}\nerr\n{stderr}"
+
+    replicas = next(rucio_client.list_replicas([did], rse_expression=rse, all_states=True))
+    assert replicas["states"][rse] == "BAD"
+
+
+def test_cli_declare_bad_replicas_invalid_usage():
+    """CLIENT(USER): Rucio declare bad replica invalid argument handling"""
+    base_cmd = ["rucio", "replica", "state", "update", "bad"]
+
+    def run(expected_error, args=None, expected_code=1):
+        args = args or []
+        cmd = shlex.join(base_cmd + args)
+        code, stdout, stderr = execute(cmd)
+
+        assert code == expected_code, f"Running {cmd} did not fail as expected. out:\n{stdout}\nerr\n{stderr}"
+        assert expected_error in stderr, f"Expected error message not found in stderr:\n{stderr}"
+
+    run("Missing option '--reason'", expected_code=2)
+
+    args = ["--reason", "test", "--lfn", "foo"]
+    run("Scope and RSE are required", args=args, expected_code=1)
+
+    args = ["--reason", "test", "--scope", "test", "--rse", "test", "--lfn", "foo", "bar"]
+    run("Exactly one", args=args, expected_code=1)

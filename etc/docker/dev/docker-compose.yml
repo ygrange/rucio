@@ -35,7 +35,7 @@ services:
       - RDBMS
 
   rucio:
-    container_name: dev-rucio-1
+    container_name: ${RUCIO_HTTPD_CONTAINER_NAME:-dev-rucio-1}
     image: "docker.io/${DOCKER_REPO:-rucio}/rucio-dev:${RUCIO_DEV_PREFIX:-}${RUCIO_TAG:-latest}"
     platform: linux/amd64
     entrypoint: ["/rucio_source/etc/docker/dev/rucio/entrypoint.sh"]
@@ -100,7 +100,7 @@ services:
       retries: 10
 
   graphite:
-    container_name: dev-graphite-1
+    container_name: ${RUCIO_GRAPHITE_CONTAINER_NAME:-dev-graphite-1}
     image: docker.io/graphiteapp/graphite-statsd
     volumes:
       - vol-graphite-conf:/opt/graphite/conf
@@ -113,7 +113,7 @@ services:
       - vol-graphite-nginx:/etc/nginx
 
   influxdb:
-    container_name: dev-influxdb-1
+    container_name: ${RUCIO_INFLUXDB_CONTAINER_NAME:-dev-influxdb-1}
     image: docker.io/influxdb:latest
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
@@ -132,10 +132,15 @@ services:
       retries: 5
 
   elasticsearch:
-    container_name: dev-elasticsearch-1
-    image: docker.io/elasticsearch:7.8.0
+    container_name: ${RUCIO_ELASTICSEARCH_CONTAINER_NAME:-dev-elasticsearch-1}
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.0
     environment:
       - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+    mem_limit: 2g
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:9200/_cluster/health?wait_for_status=yellow" ]
       interval: 10s
@@ -143,7 +148,7 @@ services:
       retries: 10
 
   activemq:
-    container_name: dev-activemq-1
+    container_name: ${RUCIO_ACTIVEMQ_CONTAINER_NAME:-dev-activemq-1}
     image: docker.io/apache/activemq-classic:5.18.7
     platform: linux/amd64
     volumes:
@@ -154,7 +159,7 @@ services:
       ACTIVEMQ_WEB_PASSWORD: supersecret
 
   postgres14:
-    container_name: dev-postgres14-1
+    container_name: ${RUCIO_POSTGRES14_CONTAINER_NAME:-dev-postgres14-1}
     image: docker.io/postgres:14
     profiles:
       - postgres14
@@ -173,7 +178,7 @@ services:
       retries: 10
 
   mysql8:
-    container_name: dev-mysql8-1
+    container_name: ${RUCIO_MYSQL8_CONTAINER_NAME:-dev-mysql8-1}
     image: docker.io/mysql:8.3
     profiles:
       - mysql8
@@ -190,20 +195,15 @@ services:
       - vol-mysql8-mysql:/var/lib/mysql
 
   oracle:
-    container_name: dev-oracle-1
+    container_name: ${RUCIO_ORACLE_CONTAINER_NAME:-dev-oracle-1}
     image: docker.io/gvenzl/oracle-xe:18.4.0
     platform: linux/amd64
     profiles:
       - oracle
     environment:
       - ORACLE_PASSWORD=rucio
-      - ORACLE_ALLOW_REMOTE=true
-      - ORACLE_DISABLE_ASYNCH_IO=true
-      - processes=1000
-      - sessions=1105
-      - transactions=1215
     volumes:
-      - ./oracle_setup.sh:/container-entrypoint-initdb.d/oracle_setup.sh:Z
+      - ./oracle/01_tune_oracle_limits.sql:/container-entrypoint-initdb.d/01_tune_oracle_limits.sql:ro
     healthcheck:
       test: [ "CMD-SHELL", "/opt/oracle/healthcheck.sh > /dev/null || exit 1" ]
       interval: 10s
@@ -346,7 +346,7 @@ services:
         hard: 10240
 
   web1:
-    container_name: dev-web1-1
+    container_name: ${RUCIO_WEB1_CONTAINER_NAME:-dev-web1-1}
     image: "docker.io/${DOCKER_REPO:-rucio}/test-webdav:latest"
     platform: linux/amd64
     environment:
@@ -584,3 +584,12 @@ volumes:
   vol-iam-db-mysql:
   vol-mysql8-mysql:
   vol-postgres-data:
+
+networks:
+  default:
+    driver: bridge
+    # The default Docker network name ends with '_default',
+    # which is not RFC 2396 compliant (due to the underscore);
+    # this causes issues with the ActiveMQ library used by FTS.
+    # To avoid this, the network name must be made RFC 2396 compliant.
+    name: ${RUCIO_NETWORK_NAME:-ruciodevnetwork}

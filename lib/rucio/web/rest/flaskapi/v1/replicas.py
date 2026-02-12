@@ -22,7 +22,7 @@ from xml.sax.saxutils import escape
 from flask import Flask, Response, request
 
 from rucio.common.config import config_get, config_get_int
-from rucio.common.constants import SUPPORTED_PROTOCOLS
+from rucio.common.constants import SUPPORTED_PROTOCOLS, HTTPMethod
 from rucio.common.exception import (
     AccessDenied,
     DataIdentifierAlreadyExists,
@@ -62,7 +62,7 @@ from rucio.gateway.replica import (
     update_replicas_states,
 )
 from rucio.web.rest.flaskapi.authenticated_bp import AuthenticatedBlueprint
-from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, parse_scope_name, response_headers, try_stream
+from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, param_get_bool, parse_scope_name, response_headers, try_stream
 
 if TYPE_CHECKING:
     from rucio.common.types import IPDict
@@ -361,7 +361,7 @@ class Replicas(ErrorHandlingMethodView):
                 files=files,
                 issuer=request.environ['issuer'],
                 vo=request.environ['vo'],
-                ignore_availability=param_get(parameters, 'ignore_availability', default=False),
+                ignore_availability=param_get_bool(parameters, 'ignore_availability', default=False),
             )
         except InvalidPath as error:
             return generate_http_error_flask(400, error)
@@ -468,6 +468,7 @@ class Replicas(ErrorHandlingMethodView):
                         name:
                           description: "The name of the replica."
                           type: string
+
         responses:
           200:
             description: "OK"
@@ -488,7 +489,7 @@ class Replicas(ErrorHandlingMethodView):
                 files=files,
                 issuer=request.environ['issuer'],
                 vo=request.environ['vo'],
-                ignore_availability=param_get(parameters, 'ignore_availability', default=False),
+                ignore_availability=param_get_bool(parameters, 'ignore_availability', default=False),
             )
         except AccessDenied as error:
             return generate_http_error_flask(401, error)
@@ -674,18 +675,18 @@ class ListReplicas(ErrorHandlingMethodView):
         dids = param_get(parameters, 'dids', default=[])
         schemes = param_get(parameters, 'schemes', default=None)
         select = param_get(parameters, 'sort', default=None)
-        unavailable = param_get(parameters, 'unavailable', default=False)
-        ignore_availability = param_get(parameters, 'ignore_availability', default='unavailable' in parameters)
+        unavailable = param_get_bool(parameters, 'unavailable', default=False)
+        ignore_availability = param_get_bool(parameters, 'ignore_availability', default='unavailable' in parameters)
         rse_expression = param_get(parameters, 'rse_expression', default=None)
-        all_states = param_get(parameters, 'all_states', default=False)
+        all_states = param_get_bool(parameters, 'all_states', default=False)
         domain = param_get(parameters, 'domain', default=None)
         if 'signature_lifetime' in parameters:
             signature_lifetime = param_get(parameters, 'signature_lifetime')
         else:
             # hardcoded default of 10 minutes if config is not parseable
             signature_lifetime = config_get_int('credentials', 'signature_lifetime', raise_exception=False, default=600)
-        resolve_archives = param_get(parameters, 'resolve_archives', default=True)
-        resolve_parents = param_get(parameters, 'resolve_parents', default=False)
+        resolve_archives = param_get_bool(parameters, 'resolve_archives', default=True)
+        resolve_parents = param_get_bool(parameters, 'resolve_parents', default=False)
         updated_after = param_get(parameters, 'updated_after', default=None)
         if updated_after is not None:
             if isinstance(updated_after, (int, float)):
@@ -878,7 +879,7 @@ class BadReplicas(ErrorHandlingMethodView):
         parameters = json_parameters()
         replicas = param_get(parameters, 'replicas', default=[]) or param_get(parameters, 'pfns', default=[])
         reason = param_get(parameters, 'reason', default=None)
-        force = param_get(parameters, 'force', default=False)
+        force = param_get_bool(parameters, 'force', default=False)
 
         try:
             not_declared_files = declare_bad_file_replicas(replicas, reason=reason,
@@ -1377,7 +1378,7 @@ class DatasetReplicas(ErrorHandlingMethodView):
                 for row in list_dataset_replicas(scope=scope, name=name, deep=_deep, vo=vo):
                     yield dumps(row, cls=APIEncoder) + '\n'
 
-            deep = request.args.get('deep', default=False)
+            deep = param_get_bool(request.args, 'deep', default=False)
 
             return try_stream(generate(_deep=deep, vo=request.environ['vo']))
         except ValueError as error:
@@ -1527,7 +1528,7 @@ class DatasetReplicasVP(ErrorHandlingMethodView):
                 for row in list_dataset_replicas_vp(scope=scope, name=name, deep=_deep, vo=vo):
                     yield dumps(row, cls=APIEncoder) + '\n'
 
-            deep = request.args.get('deep', default=False)
+            deep = param_get_bool(request.args, 'deep', default=False)
 
             return try_stream(generate(_deep=deep, vo=request.environ['vo']))
         except ValueError as error:
@@ -1832,57 +1833,57 @@ def blueprint(with_doc=False):
     bp = AuthenticatedBlueprint('replicas', __name__, url_prefix='/replicas')
 
     list_replicas_view = ListReplicas.as_view('list_replicas')
-    bp.add_url_rule('/list', view_func=list_replicas_view, methods=['post', ])
+    bp.add_url_rule('/list', view_func=list_replicas_view, methods=[HTTPMethod.POST.value])
     replicas_view = Replicas.as_view('replicas')
     if not with_doc:
         # rule without trailing slash needs to be added before rule with trailing slash
-        bp.add_url_rule('', view_func=replicas_view, methods=['post', 'put', 'delete'])
-    bp.add_url_rule('/', view_func=replicas_view, methods=['post', 'put', 'delete'])
+        bp.add_url_rule('', view_func=replicas_view, methods=[HTTPMethod.POST.value, HTTPMethod.PUT.value, HTTPMethod.DELETE.value])
+    bp.add_url_rule('/', view_func=replicas_view, methods=[HTTPMethod.POST.value, HTTPMethod.PUT.value, HTTPMethod.DELETE.value])
     suspicious_replicas_view = SuspiciousReplicas.as_view('suspicious_replicas')
-    bp.add_url_rule('/suspicious', view_func=suspicious_replicas_view, methods=['get', 'post'])
+    bp.add_url_rule('/suspicious', view_func=suspicious_replicas_view, methods=[HTTPMethod.GET.value, HTTPMethod.POST.value])
     bad_replicas_states_view = BadReplicasStates.as_view('bad_replicas_states')
-    bp.add_url_rule('/bad/states', view_func=bad_replicas_states_view, methods=['get', ])
+    bp.add_url_rule('/bad/states', view_func=bad_replicas_states_view, methods=[HTTPMethod.GET.value])
     bad_replicas_summary_view = BadReplicasSummary.as_view('bad_replicas_summary')
-    bp.add_url_rule('/bad/summary', view_func=bad_replicas_summary_view, methods=['get', ])
+    bp.add_url_rule('/bad/summary', view_func=bad_replicas_summary_view, methods=[HTTPMethod.GET.value])
     bad_replicas_pfn_view = BadPFNs.as_view('add_bad_pfns')
-    bp.add_url_rule('/bad/pfns', view_func=bad_replicas_pfn_view, methods=['post', ])
+    bp.add_url_rule('/bad/pfns', view_func=bad_replicas_pfn_view, methods=[HTTPMethod.POST.value])
     bad_replicas_dids_view = BadDIDs.as_view('add_bad_dids')
-    bp.add_url_rule('/bad/dids', view_func=bad_replicas_dids_view, methods=['post', ])
+    bp.add_url_rule('/bad/dids', view_func=bad_replicas_dids_view, methods=[HTTPMethod.POST.value])
     replicas_rse_view = ReplicasRSE.as_view('replicas_rse')
-    bp.add_url_rule('/rse/<rse>', view_func=replicas_rse_view, methods=['get', ])
+    bp.add_url_rule('/rse/<rse>', view_func=replicas_rse_view, methods=[HTTPMethod.GET.value])
 
     bad_replicas_view = BadReplicas.as_view('bad_replicas')
-    bp.add_url_rule('/bad', view_func=bad_replicas_view, methods=['post', ])
+    bp.add_url_rule('/bad', view_func=bad_replicas_view, methods=[HTTPMethod.POST.value])
 
     quarantine_replicas_view = QuarantineReplicas.as_view('quarantine_replicas')
-    bp.add_url_rule('/quarantine', view_func=quarantine_replicas_view, methods=['post', ])
+    bp.add_url_rule('/quarantine', view_func=quarantine_replicas_view, methods=[HTTPMethod.POST.value])
 
     replicas_dids_view = ReplicasDIDs.as_view('replicas_dids')
-    bp.add_url_rule('/dids', view_func=replicas_dids_view, methods=['post', ])
+    bp.add_url_rule('/dids', view_func=replicas_dids_view, methods=[HTTPMethod.POST.value])
     dataset_replicas_view = DatasetReplicas.as_view('dataset_replicas')
-    bp.add_url_rule('/<path:scope_name>/datasets', view_func=dataset_replicas_view, methods=['get', ])
+    bp.add_url_rule('/<path:scope_name>/datasets', view_func=dataset_replicas_view, methods=[HTTPMethod.GET.value])
     dataset_replicas_bulk_view = DatasetReplicasBulk.as_view('dataset_replicas_bulk')
-    bp.add_url_rule('/datasets_bulk', view_func=dataset_replicas_bulk_view, methods=['post', ])
+    bp.add_url_rule('/datasets_bulk', view_func=dataset_replicas_bulk_view, methods=[HTTPMethod.POST.value])
     dataset_replicas_vp_view = DatasetReplicasVP.as_view('dataset_replicas_vp')
-    bp.add_url_rule('/<path:scope_name>', view_func=replicas_view, methods=['get', ])
+    bp.add_url_rule('/<path:scope_name>', view_func=replicas_view, methods=[HTTPMethod.GET.value])
     set_tombstone_view = Tombstone.as_view('set_tombstone')
-    bp.add_url_rule('/tombstone', view_func=set_tombstone_view, methods=['post', ])
+    bp.add_url_rule('/tombstone', view_func=set_tombstone_view, methods=[HTTPMethod.POST.value])
 
     if not with_doc:
-        bp.add_url_rule('/list/', view_func=list_replicas_view, methods=['post', ])
-        bp.add_url_rule('/suspicious/', view_func=suspicious_replicas_view, methods=['get', 'post'])
-        bp.add_url_rule('/bad/states/', view_func=bad_replicas_states_view, methods=['get', ])
-        bp.add_url_rule('/bad/summary/', view_func=bad_replicas_summary_view, methods=['get', ])
-        bp.add_url_rule('/bad/pfns/', view_func=bad_replicas_pfn_view, methods=['post', ])
-        bp.add_url_rule('/bad/dids/', view_func=bad_replicas_dids_view, methods=['post', ])
-        bp.add_url_rule('/rse/<rse>/', view_func=replicas_rse_view, methods=['get', ])
-        bp.add_url_rule('/bad/', view_func=bad_replicas_view, methods=['post', ])
-        bp.add_url_rule('/dids/', view_func=replicas_dids_view, methods=['post', ])
-        bp.add_url_rule('/datasets_bulk/', view_func=dataset_replicas_bulk_view, methods=['post', ])
-        bp.add_url_rule('/<path:scope_name>/datasets_vp', view_func=dataset_replicas_vp_view, methods=['get', ])
-        bp.add_url_rule('/<path:scope_name>/', view_func=replicas_view, methods=['get', ])
-        bp.add_url_rule('/tombstone/', view_func=set_tombstone_view, methods=['post', ])
-        bp.add_url_rule('/quarantine/', view_func=quarantine_replicas_view, methods=['post', ])
+        bp.add_url_rule('/list/', view_func=list_replicas_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/suspicious/', view_func=suspicious_replicas_view, methods=[HTTPMethod.GET.value, HTTPMethod.POST.value])
+        bp.add_url_rule('/bad/states/', view_func=bad_replicas_states_view, methods=[HTTPMethod.GET.value])
+        bp.add_url_rule('/bad/summary/', view_func=bad_replicas_summary_view, methods=[HTTPMethod.GET.value])
+        bp.add_url_rule('/bad/pfns/', view_func=bad_replicas_pfn_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/bad/dids/', view_func=bad_replicas_dids_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/rse/<rse>/', view_func=replicas_rse_view, methods=[HTTPMethod.GET.value])
+        bp.add_url_rule('/bad/', view_func=bad_replicas_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/dids/', view_func=replicas_dids_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/datasets_bulk/', view_func=dataset_replicas_bulk_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/<path:scope_name>/datasets_vp', view_func=dataset_replicas_vp_view, methods=[HTTPMethod.GET.value])
+        bp.add_url_rule('/<path:scope_name>/', view_func=replicas_view, methods=[HTTPMethod.GET.value])
+        bp.add_url_rule('/tombstone/', view_func=set_tombstone_view, methods=[HTTPMethod.POST.value])
+        bp.add_url_rule('/quarantine/', view_func=quarantine_replicas_view, methods=[HTTPMethod.POST.value])
 
     bp.after_request(response_headers)
     return bp

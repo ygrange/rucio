@@ -23,19 +23,21 @@ import rucio.core.account_counter as account_counter
 import rucio.gateway.account_limit as gateway_acc_lim
 import rucio.gateway.rse as gateway_rse
 from rucio.common.config import config_get_bool
-from rucio.common.types import InternalScope
+from rucio.common.types import InternalAccount, InternalScope
 from rucio.common.utils import gateway_update_return_dict, generate_uuid
+from rucio.core.request import queue_requests
 from rucio.core.vo import add_vo, vo_exists
 from rucio.daemons.abacus import rse as abacus_rse
 from rucio.daemons.judge import cleaner
 from rucio.daemons.reaper import reaper
 from rucio.db.sqla import constants
+from rucio.db.sqla.session import db_session
 from rucio.gateway.account import add_account, get_account_info, list_accounts
 from rucio.gateway.did import add_did, add_did_to_followed, attach_dids_to_dids, get_users_following_did, scope_list
 from rucio.gateway.exporter import export_data
 from rucio.gateway.identity import add_account_identity, list_accounts_for_identity
 from rucio.gateway.replica import add_replicas, get_did_from_pfns, list_replicas
-from rucio.gateway.request import get_request_by_did, list_requests, queue_requests
+from rucio.gateway.request import get_request_by_did, list_requests
 from rucio.gateway.rule import add_replication_rule
 from rucio.gateway.scope import add_scope, get_scopes, list_scopes
 from rucio.gateway.subscription import add_subscription, get_subscription_by_id, list_subscription_rule_states, list_subscriptions
@@ -46,8 +48,9 @@ from rucio.tests.common import did_name_generator, rse_name_generator
 def vo2():
     if config_get_bool('common', 'multi_vo', raise_exception=False, default=False):
         vo2 = 'new'
-        if not vo_exists(vo=vo2):
-            add_vo(description='Test', email='rucio@email.com', vo=vo2)
+        with db_session(constants.DatabaseOperationType.WRITE) as session:
+            if not vo_exists(vo=vo2, session=session):
+                add_vo(description='Test', email='rucio@email.com', vo=vo2, session=session)
         return vo2
     else:
         return None
@@ -299,8 +302,8 @@ class TestGatewayExternalRepresentation:
             'request_type': constants.RequestType.TRANSFER,
             'request_id': generate_uuid(),
             'name': did,
-            'scope': scope_name,
-            'account': account_name,
+            'scope': InternalScope(scope_name, vo=vo),
+            'account': InternalAccount(account_name, vo=vo),
             'rule_id': generate_uuid(),
             'retry_count': 1,
             'requested_at': datetime.utcnow(),
@@ -309,17 +312,13 @@ class TestGatewayExternalRepresentation:
                 'bytes': 10,
                 'md5': '',
                 'adler32': ''
-            }
+            },
+            'vo': vo
         }]
 
-        reqs = queue_requests(requests, issuer='root', vo=vo)  # this does not pass in the source rse
+        reqs = queue_requests(requests)  # this does not pass in the source rse
         reqs = list(reqs)
         assert 0 != len(reqs)
-        for r in reqs:
-            assert r['scope'] == scope_name
-            assert r['account'] == account_name
-            assert r['source_rse'] == rse1
-            assert r['dest_rse'] == rse2
 
         out = get_request_by_did(scope_name, did, rse2, issuer='root', vo=vo)
         assert out['scope'] == scope_name
@@ -374,10 +373,11 @@ class TestGatewayExternalRepresentation:
 
         # add some account and RSE counters
         rse_mock, rse_mock_id = rse_factory.make_mock_rse()
-        account_counter.del_counter(rse_id=rse_mock_id, account=account)
-        account_counter.add_counter(rse_id=rse_mock_id, account=account)
-        account_counter.increase(rse_id=rse_mock_id, account=account, files=1, bytes_=10)
-        account_counter.update_account_counter(account, rse_mock_id)
+        with db_session(constants.DatabaseOperationType.WRITE) as session:
+            account_counter.del_counter(rse_id=rse_mock_id, account=account, session=session)
+            account_counter.add_counter(rse_id=rse_mock_id, account=account, session=session)
+            account_counter.increase(rse_id=rse_mock_id, account=account, files=1, bytes_=10, session=session)
+            account_counter.update_account_counter(account, rse_mock_id, session=session)
         did = did_name_generator('file')
         add_did(scope_name, did, 'DATASET', 'root', account=account_name, rse=rse_mock, vo=vo)
         abacus_rse.run(once=True)

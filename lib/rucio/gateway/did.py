@@ -62,7 +62,7 @@ def list_dids(
         if 'account' in or_group:
             or_group['account'] = InternalAccount(or_group['account'], vo=vo)
         if 'scope' in or_group:
-            or_group['account'] = InternalScope(or_group['scope'], vo=vo)
+            or_group['scope'] = InternalScope(or_group['scope'], vo=vo)
 
     with db_session(DatabaseOperationType.READ) as session:
         result = did.list_dids(scope=internal_scope, filters=filters, did_type=did_type, ignore_case=ignore_case,
@@ -131,10 +131,10 @@ def add_did(
 
         if did_type == 'DATASET':
             # naming_convention validation
-            extra_meta = naming_convention.validate_name(scope=internal_scope, name=name, did_type='D', session=session)
+            extra_meta = naming_convention.validate_name(scope=internal_scope, name=name, did_type='D', session=session) or {}
 
             # merge extra_meta with meta
-            for k in extra_meta or {}:
+            for k in extra_meta:
                 if k not in meta:
                     meta[k] = extra_meta[k]
                 elif meta[k] != extra_meta[k]:

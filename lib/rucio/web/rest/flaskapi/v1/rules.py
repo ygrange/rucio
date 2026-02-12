@@ -17,6 +17,7 @@ from typing import Any
 
 from flask import Flask, Response, request
 
+from rucio.common.constants import HTTPMethod
 from rucio.common.exception import (
     AccessDenied,
     AccountNotFound,
@@ -52,7 +53,7 @@ from rucio.gateway.rule import (
     update_replication_rule,
 )
 from rucio.web.rest.flaskapi.authenticated_bp import AuthenticatedBlueprint
-from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, parse_scope_name, response_headers, try_stream
+from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, param_get_bool, parse_scope_name, response_headers, try_stream
 
 
 class Rule(ErrorHandlingMethodView):
@@ -383,19 +384,19 @@ class AllRule(ErrorHandlingMethodView):
                 lifetime=param_get(parameters, 'lifetime', default=None),
                 grouping=param_get(parameters, 'grouping', default='DATASET'),
                 account=account,
-                locked=param_get(parameters, 'locked', default=False),
+                locked=param_get_bool(parameters, 'locked', default=False),
                 subscription_id=param_get(parameters, 'subscription_id', default=None),
                 source_replica_expression=param_get(parameters, 'source_replica_expression', default=None),
                 activity=param_get(parameters, 'activity', default=None),
                 notify=param_get(parameters, 'notify', default=None),
-                purge_replicas=param_get(parameters, 'purge_replicas', default=False),
-                ignore_availability=param_get(parameters, 'ignore_availability', default=False),
+                purge_replicas=param_get_bool(parameters, 'purge_replicas', default=False),
+                ignore_availability=param_get_bool(parameters, 'ignore_availability', default=False),
                 comment=param_get(parameters, 'comment', default=None),
-                ask_approval=param_get(parameters, 'ask_approval', default=False),
-                asynchronous=param_get(parameters, 'asynchronous', default=False),
+                ask_approval=param_get_bool(parameters, 'ask_approval', default=False),
+                asynchronous=param_get_bool(parameters, 'asynchronous', default=False),
                 delay_injection=param_get(parameters, 'delay_injection', default=None),
                 priority=param_get(parameters, 'priority', default=3),
-                split_container=param_get(parameters, 'split_container', default=False),
+                split_container=param_get_bool(parameters, 'split_container', default=False),
                 meta=param_get(parameters, 'meta', default=None),
                 issuer=request.environ['issuer'],
                 vo=request.environ['vo'],
@@ -827,21 +828,21 @@ def blueprint() -> AuthenticatedBlueprint:
     bp = AuthenticatedBlueprint('rules', __name__, url_prefix='/rules')
 
     rule_view = Rule.as_view('rule')
-    bp.add_url_rule('/<rule_id>', view_func=rule_view, methods=['get', 'put', 'delete'])
+    bp.add_url_rule('/<rule_id>', view_func=rule_view, methods=[HTTPMethod.GET.value, HTTPMethod.PUT.value, HTTPMethod.DELETE.value])
     all_rule_view = AllRule.as_view('all_rule')
-    bp.add_url_rule('/', view_func=all_rule_view, methods=['get', 'post'])
+    bp.add_url_rule('/', view_func=all_rule_view, methods=[HTTPMethod.GET.value, HTTPMethod.POST.value])
     replica_locks_view = ReplicaLocks.as_view('replica_locks')
-    bp.add_url_rule('/<rule_id>/locks', view_func=replica_locks_view, methods=['get', ])
+    bp.add_url_rule('/<rule_id>/locks', view_func=replica_locks_view, methods=[HTTPMethod.GET.value])
     reduce_rule_view = ReduceRule.as_view('reduce_rule')
-    bp.add_url_rule('/<rule_id>/reduce', view_func=reduce_rule_view, methods=['post', ])
+    bp.add_url_rule('/<rule_id>/reduce', view_func=reduce_rule_view, methods=[HTTPMethod.POST.value])
     move_rule_view = MoveRule.as_view('move_rule')
-    bp.add_url_rule('/<rule_id>/move', view_func=move_rule_view, methods=['post', ])
+    bp.add_url_rule('/<rule_id>/move', view_func=move_rule_view, methods=[HTTPMethod.POST.value])
     rule_history_view = RuleHistory.as_view('rule_history')
-    bp.add_url_rule('/<rule_id>/history', view_func=rule_history_view, methods=['get', ])
+    bp.add_url_rule('/<rule_id>/history', view_func=rule_history_view, methods=[HTTPMethod.GET.value])
     rule_history_full_view = RuleHistoryFull.as_view('rule_history_full')
-    bp.add_url_rule('/<path:scope_name>/history', view_func=rule_history_full_view, methods=['get', ])
+    bp.add_url_rule('/<path:scope_name>/history', view_func=rule_history_full_view, methods=[HTTPMethod.GET.value])
     rule_analysis_view = RuleAnalysis.as_view('rule_analysis')
-    bp.add_url_rule('/<rule_id>/analysis', view_func=rule_analysis_view, methods=['get', ])
+    bp.add_url_rule('/<rule_id>/analysis', view_func=rule_analysis_view, methods=[HTTPMethod.GET.value])
 
     bp.after_request(response_headers)
     return bp

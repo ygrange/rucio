@@ -16,12 +16,13 @@ from json import dumps
 
 from flask import Flask, Response, request
 
+from rucio.common.constants import HTTPMethod
 from rucio.common.exception import AccessDenied, InvalidObject, RuleNotFound, SubscriptionDuplicate, SubscriptionNotFound
 from rucio.common.utils import APIEncoder, render_json
 from rucio.gateway.rule import list_replication_rules
 from rucio.gateway.subscription import add_subscription, get_subscription_by_id, list_subscription_rule_states, list_subscriptions, update_subscription
 from rucio.web.rest.flaskapi.authenticated_bp import AuthenticatedBlueprint
-from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, response_headers, try_stream
+from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, param_get_bool, response_headers, try_stream
 
 
 class Subscription(ErrorHandlingMethodView):
@@ -294,8 +295,8 @@ class Subscription(ErrorHandlingMethodView):
         replication_rules = param_get(options, 'replication_rules')
         comments = param_get(options, 'comments')
         lifetime = param_get(options, 'lifetime')
-        retroactive = param_get(options, 'retroactive')
-        dry_run = param_get(options, 'dry_run', default=False)
+        retroactive = param_get_bool(options, 'retroactive')
+        dry_run = param_get_bool(options, 'dry_run', default=False)
         priority = param_get(options, 'priority', default=False)
         if not priority:
             priority = 3
@@ -623,18 +624,18 @@ def blueprint() -> AuthenticatedBlueprint:
     bp = AuthenticatedBlueprint('subscriptions', __name__, url_prefix='/subscriptions')
 
     subscription_id_view = SubscriptionId.as_view('subscription_id')
-    bp.add_url_rule('/id/<subscription_id>', view_func=subscription_id_view, methods=['get', ])
+    bp.add_url_rule('/id/<subscription_id>', view_func=subscription_id_view, methods=[HTTPMethod.GET.value])
     states_view = States.as_view('states')
-    bp.add_url_rule('/<account>/<name>/rules/states', view_func=states_view, methods=['get', ])
-    bp.add_url_rule('/<account>/rules/states', view_func=states_view, methods=['get', ])
+    bp.add_url_rule('/<account>/<name>/rules/states', view_func=states_view, methods=[HTTPMethod.GET.value])
+    bp.add_url_rule('/<account>/rules/states', view_func=states_view, methods=[HTTPMethod.GET.value])
     rules_view = Rules.as_view('rules')
-    bp.add_url_rule('/<account>/<name>/rules', view_func=rules_view, methods=['get', ])
+    bp.add_url_rule('/<account>/<name>/rules', view_func=rules_view, methods=[HTTPMethod.GET.value])
     subscription_view = Subscription.as_view('subscription')
-    bp.add_url_rule('/<account>/<name>', view_func=subscription_view, methods=['get', 'post', 'put'])
-    bp.add_url_rule('/<account>', view_func=subscription_view, methods=['get', ])
-    bp.add_url_rule('/', view_func=subscription_view, methods=['get', ])
+    bp.add_url_rule('/<account>/<name>', view_func=subscription_view, methods=[HTTPMethod.GET.value, HTTPMethod.POST.value, HTTPMethod.PUT.value])
+    bp.add_url_rule('/<account>', view_func=subscription_view, methods=[HTTPMethod.GET.value])
+    bp.add_url_rule('/', view_func=subscription_view, methods=[HTTPMethod.GET.value])
     subscription_name_view = SubscriptionName.as_view('subscription_name')
-    bp.add_url_rule('/name/<name>', view_func=subscription_name_view, methods=['get', ])
+    bp.add_url_rule('/name/<name>', view_func=subscription_name_view, methods=[HTTPMethod.GET.value])
 
     bp.after_request(response_headers)
     return bp

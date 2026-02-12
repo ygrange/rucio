@@ -79,7 +79,7 @@ def test_help_menus():
     assert exitcode == 0
     assert "ERROR" not in err
     out = out.split("\n")
-    commands = [cmd.split(" ") for cmd in out[out.index("Commands:")+1:] if len(cmd) > 3]  # command has two spaces in front of it
+    commands = [cmd.split(" ") for cmd in out[out.index("Commands:") + 1:] if len(cmd) > 3]  # command has two spaces in front of it
     commands = [cmd[2] for cmd in commands]
 
     for command in commands:
@@ -92,7 +92,7 @@ def test_help_menus():
         # test the subcommands/operations as well
         out = out.split("\n")
         try:
-            subcommands = [cmd.split(" ") for cmd in out[out.index("Commands:")+1:] if len(cmd) > 3]
+            subcommands = [cmd.split(" ") for cmd in out[out.index("Commands:") + 1:] if len(cmd) > 3]
             subcommands = [cmd[2] for cmd in subcommands]
             for subcommand in subcommands:
                 menu = f"rucio {command} {subcommand} --help"
@@ -646,15 +646,16 @@ def test_rse_protocol():
     _, _, err = execute(f"rucio rse add {rse_name}")
     assert "ERROR" not in err
 
-    domain_json = """{"wan": {"read": 1, "write": 1, "delete": 1, "third_party_copy_read": 1, "third_party_copy_write": 1}}"""
-    cmd = f"rucio rse protocol add {rse_name} --host-name blocklistreplica --scheme file --prefix /rucio --port 0 --impl rucio.rse.protocols.posix.Default --domain-json '{domain_json}'"
+    domain_json = """{"wan": {"read": 0, "write": 0, "delete": 0, "third_party_copy_read": 0, "third_party_copy_write": 0}}"""
+    cmd = f"rucio rse protocol add {rse_name} --hostname blocklistreplica --scheme file --prefix /rucio --port 0 --impl rucio.rse.protocols.posix.Default --domain-json '{domain_json}'"
     exitcode, _, err = execute(cmd)
     print(err)
     assert "ERROR" not in err
     assert exitcode == 0
 
-    cmd = f"rucio rse protocol remove {rse_name} --host-name blocklistreplica --scheme file"
+    cmd = f"rucio rse protocol remove {rse_name} --hostname blocklistreplica --scheme file"
     exitcode, _, err = execute(cmd)
+    print(err)
     assert exitcode == 0
     assert "ERROR" not in err
 
@@ -872,13 +873,14 @@ def test_scope():
     # See issue https://github.com/rucio/rucio/issues/7316
 
 
-def test_subscription(rucio_client, mock_scope):
+def test_subscription(rucio_client, mock_scope, random_account, did_factory):
     subscription_name = generate_uuid()
 
     filter_ = json.dumps({})
-    rules = json.dumps([{"copies": 1, "rse_expression": "JDOE_DATADISK", "lifetime": 3600, "activity": "User Subscriptions"}])
+    rules = [{"copies": 1, "rse_expression": "JDOE_DATADISK", "lifetime": 3600, "activity": "User Subscriptions"}]
+    rules_json = json.dumps(rules)
 
-    cmd = f"rucio subscription add {subscription_name} --account root --filter '{filter_}' --rule '{rules}'"
+    cmd = f"rucio subscription add {subscription_name} --account root --filter '{filter_}' --rule '{rules_json}'"
     exitcode, _, err = execute(cmd)
     assert exitcode == 0
     assert "ERROR" not in err
@@ -889,6 +891,8 @@ def test_subscription(rucio_client, mock_scope):
     assert "ERROR" not in err
     assert subscription_name in out
 
+    # Ensure there is at least one DID for the test
+    did_factory.make_dataset()
     did = [i for i in rucio_client.list_dids(mock_scope.external, filters=[{}], did_type="all")][0]
     cmd = f"rucio subscription touch {mock_scope.external}:{did}"
     exitcode, _, err = execute(cmd)
@@ -899,6 +903,31 @@ def test_subscription(rucio_client, mock_scope):
     rule = json.dumps({})
     cmd = f"rucio subscription update {subscription_name} --filter '{filter_}' --rule {rule}"
     exitcode, _, err = execute(cmd)
-    print(err)
     assert exitcode == 0
     assert "ERROR" not in err
+
+    cmd = 'rucio subscription list'
+    exitcode, out, err = execute(cmd)
+    assert exitcode == 0
+    assert "ERROR" not in err
+    assert subscription_name in out
+
+    # Add a subscription for a specific account, ensure only that subscription is listed
+    subscription_name_2 = generate_uuid()
+    rucio_client.add_subscription(
+            name=subscription_name_2,
+            account=random_account.external,
+            filter_={},
+            replication_rules=rules,
+            comments="test",
+            lifetime=10,
+            retroactive=False,
+            dry_run=False,
+    )
+
+    cmd = f'rucio subscription list --account {random_account}'
+    exitcode, out, err = execute(cmd)
+    assert exitcode == 0
+    assert "ERROR" not in err
+    assert subscription_name_2 in out
+    assert subscription_name not in out

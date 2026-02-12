@@ -14,11 +14,12 @@
 
 from flask import Flask, request
 
+from rucio.common.constants import HTTPMethod
 from rucio.common.exception import AccessDenied, AccountNotFound, Duplicate, UnsupportedOperation, VONotFound
 from rucio.common.utils import render_json
 from rucio.gateway.vo import add_vo, list_vos, recover_vo_root_identity, update_vo
 from rucio.web.rest.flaskapi.authenticated_bp import AuthenticatedBlueprint
-from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, response_headers, try_stream
+from rucio.web.rest.flaskapi.v1.common import ErrorHandlingMethodView, check_accept_header_wrapper_flask, generate_http_error_flask, json_parameters, param_get, param_get_bool, response_headers, try_stream
 
 
 class VOs(ErrorHandlingMethodView):
@@ -232,7 +233,7 @@ class RecoverVO(ErrorHandlingMethodView):
         authtype = param_get(parameters, 'authtype')
         email = param_get(parameters, 'email')
         password = param_get(parameters, 'password', default=None)
-        default = param_get(parameters, 'default', default=False)
+        default = param_get_bool(parameters, 'default', default=False)
 
         try:
             recover_vo_root_identity(
@@ -259,11 +260,11 @@ def blueprint() -> AuthenticatedBlueprint:
     bp = AuthenticatedBlueprint('vos', __name__, url_prefix='/vos')
 
     recover_view = RecoverVO.as_view('recover')
-    bp.add_url_rule('/<vo>/recover', view_func=recover_view, methods=['post', ])
+    bp.add_url_rule('/<vo>/recover', view_func=recover_view, methods=[HTTPMethod.POST.value])
     vo_view = VO.as_view('vo')
-    bp.add_url_rule('/<vo>', view_func=vo_view, methods=['put', 'post'])
+    bp.add_url_rule('/<vo>', view_func=vo_view, methods=[HTTPMethod.PUT.value, HTTPMethod.POST.value])
     vos_view = VOs.as_view('vos')
-    bp.add_url_rule('/', view_func=vos_view, methods=['get', ])
+    bp.add_url_rule('/', view_func=vos_view, methods=[HTTPMethod.GET.value])
 
     bp.after_request(response_headers)
     return bp

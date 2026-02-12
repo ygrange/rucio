@@ -50,20 +50,9 @@ function wait_for_database() {
 if [ "$SUITE" == "client" ]; then
     tools/run_tests.sh -i
 
-    cp "$SOURCE_PATH"/etc/docker/test/extra/rucio_client.cfg "$RUCIO_HOME"/etc/rucio.cfg    
+    cp "$SOURCE_PATH"/etc/docker/test/extra/rucio_client.cfg "$RUCIO_HOME"/etc/rucio.cfg
     srchome
     tools/pytest.sh -v --tb=short tests/test_clients.py tests/test_bin_rucio.py tests/test_module_import.py
-
-elif [ "$SUITE" == "client_syntax" ]; then
-    srchome
-    CLIENT_BIN_FILES="bin/rucio bin/rucio-admin"
-    SYNTAX_RUFF_ARGS="$(tools/test/ignoretool.py --ruff) $CLIENT_BIN_FILES tests/test_clients.py tests/test_bin_rucio.py tests/test_module_import.py"
-    export SYNTAX_RUFF_ARGS
-    tools/test/check_syntax.sh
-
-elif [ "$SUITE" == "syntax" ]; then
-    srchome
-    tools/test/check_syntax.sh
 
 elif [ "$SUITE" == "votest" ]; then
     wait_for_database

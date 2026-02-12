@@ -31,7 +31,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Request, Response
 
 from rucio.common import config
-from rucio.common.constants import DEFAULT_VO
+from rucio.common.constants import DEFAULT_VO, HTTPMethod
 from rucio.common.exception import CannotAuthenticate, DatabaseException, IdentityError, RucioException, UnsupportedRequestedContentType
 from rucio.common.schema import get_schema_value
 from rucio.common.utils import generate_uuid, render_json
@@ -52,6 +52,7 @@ ResponseTypeVar = TypeVar('ResponseTypeVar', bound=flask.wrappers.Response)
 
 RUCIO_HTTPD_ENCODED_SLASHES_NO_DECODE = os.environ.get('RUCIO_HTTPD_ENCODED_SLASHES_NO_DECODE',
                                                        'false').lower() == 'true'
+_DEFAULT = object()
 
 
 class CORSMiddleware:
@@ -66,7 +67,7 @@ class CORSMiddleware:
     def __call__(self, environ: 'WSGIEnvironment', start_response: 'StartResponse') -> 'Iterable[bytes]':
         request: Request = Request(environ)
 
-        if request.environ.get('REQUEST_METHOD') == 'OPTIONS':
+        if request.environ.get('REQUEST_METHOD') == HTTPMethod.OPTIONS.value:
             try:
                 webui_urls = config.config_get_list('webui', 'urls')
             except (NoOptionError, NoSectionError, RuntimeError) as error:
@@ -145,7 +146,7 @@ class ErrorHandlingMethodView(MethodView):
 
 
 def request_auth_env() -> Optional['ResponseReturnValue']:
-    if flask.request.environ.get('REQUEST_METHOD') == 'OPTIONS':
+    if flask.request.environ.get('REQUEST_METHOD') == HTTPMethod.OPTIONS.value:
         return '', 200
 
     auth_token = flask.request.headers.get('X-Rucio-Auth-Token', default=None)
@@ -176,7 +177,7 @@ def response_headers(response: ResponseTypeVar) -> ResponseTypeVar:
     response.headers['Access-Control-Allow-Methods'] = '*'
     response.headers['Access-Control-Allow-Credentials'] = 'true'
 
-    if flask.request.environ.get('REQUEST_METHOD') == 'GET':
+    if flask.request.environ.get('REQUEST_METHOD') == HTTPMethod.GET.value:
         response.headers['Cache-Control'] = 'no-cache, no-store, max-age=0, must-revalidate'
         response.headers['Cache-Control'] = 'post-check=0, pre-check=0'
         response.headers['Pragma'] = 'no-cache'
@@ -410,9 +411,9 @@ def json_parse(types: tuple, json_loads: "Callable[[str], Any]" = json.loads, **
         )
 
 
-def param_get(parameters: dict[str, Any], name: str, **kwargs) -> Any:
-    if 'default' in kwargs:
-        return parameters.get(name, kwargs['default'])
+def param_get(parameters: dict[str, Any], name: str, default: Optional[Any] = _DEFAULT) -> Any:
+    if default is not _DEFAULT:
+        return parameters.get(name, default)
     else:
         if name not in parameters:
             flask.abort(
@@ -423,6 +424,47 @@ def param_get(parameters: dict[str, Any], name: str, **kwargs) -> Any:
                 )
             )
         return parameters[name]
+
+
+def param_get_bool(parameters: dict[str, Any], name: str, default: Optional[bool] = None) -> bool:
+    """
+        Get a boolean parameter from the passed parameters. Converts to True/False.
+    """
+    def _str_to_bool(option: Union[str, bool]) -> bool:
+        # TODO remove warning and replace with error in v40 - #8156
+        try:
+            int(option)
+            logging.warning("Booleans should only accept true/false. Please change 0/1 to true/false.")
+        except (TypeError, ValueError):
+            pass
+
+        if isinstance(option, int):
+            option = f"{option}"
+
+        if isinstance(option, bool):
+            return option
+        elif option.lower() in ['true', '1']:
+            return True
+        elif option.lower() in ['false', '0']:
+            return False
+        else:
+            flask.abort(
+                generate_http_error_flask(
+                    status_code=400,
+                    exc=TypeError.__name__,
+                    exc_msg=f"'{name}' must be a boolean type."
+                )
+            )
+    value = parameters.get(name, default)
+    if value is None:
+        flask.abort(
+                generate_http_error_flask(
+                    status_code=400,
+                    exc=KeyError.__name__,
+                    exc_msg=f"'{name}' not defined"
+                )
+            )
+    return _str_to_bool(value)
 
 
 def extract_vo(headers: Headers) -> str:
